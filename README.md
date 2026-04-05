@@ -7,11 +7,11 @@ Runs on macOS M1 (Apple Silicon).
 
 | File | Feature | Owner |
 |------|---------|-------|
-| `alert_phone.cpp` | Push notification to phone/family (Pushover) | Member 1 |
-| `audio_alert.cpp` | In-cabin buzzer + voice alarm (3-stage) | Member 2 |
-| `event_logger.cpp` | Trip event logging to CSV | Member 3 |
-| `dashboard_ui.cpp` | Live HUD with EAR/MAR bars + risk gauge | Member 4 |
-| `head_pose.cpp` | Head nod / drop detection via solvePnP | Member 5 |
+| `alert_phone.cpp` | Push notification to phone/family (Pushover) | Aditi Akansha |
+| `audio_alert.cpp` | In-cabin buzzer + voice alarm (3-stage) | Shaurya Jha |
+| `event_logger.cpp` | Trip event logging to CSV | Avni Jain |
+| `dashboard_ui.cpp` | Live HUD with EAR/MAR bars + risk gauge | Aarna Singh |
+| `head_pose.cpp` | Head nod / drop detection via solvePnP | Niveditha |
 
 ## Setup
 
