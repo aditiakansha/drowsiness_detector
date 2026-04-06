@@ -1,15 +1,24 @@
 #include <opencv2/opencv.hpp>
-#include <opencv2/tracking.hpp>
 #include <dlib/opencv.h>
 #include <dlib/image_processing.h>
 #include <dlib/image_processing/frontal_face_detector.h>
 #include <iostream>
 #include <cmath>
 #include <deque>
+#include <algorithm>
 
 // ─── Constants ────────────────────────────────────────────────
 static const float EAR_THRESHOLD = 0.25f;
 static const float MAR_THRESHOLD = 0.60f;
+
+// ─── STRUCT ───────────────────────────────────────────────────
+struct HeadPoseResult {
+    float pitch;
+    float yaw;
+    bool isNodding;
+    bool isLookingAway;
+    bool isHeadDrop;
+};
 
 // ─── Utility ─────────────────────────────────────────────────
 float dist(dlib::point a, dlib::point b) {
@@ -31,7 +40,35 @@ float computeMAR(const dlib::full_object_detection& s) {
     return (A+B+C)/(3*D);
 }
 
-// ─── Head Pose + Euler Angles ────────────────────────────────
+// ─── Head Movement Detection ─────────────────────────────────
+class HeadMovement {
+private:
+    std::deque<double> history;
+    int maxSize = 20;
+    int dropCount = 0;
+
+public:
+    bool detectNod(double pitch) {
+        history.push_back(pitch);
+        if (history.size() > maxSize) history.pop_front();
+
+        if (history.size() < maxSize) return false;
+
+        double minP = *std::min_element(history.begin(), history.end());
+        double maxP = *std::max_element(history.begin(), history.end());
+
+        return (maxP - minP) > 15.0;
+    }
+
+    bool detectDrop(double pitch) {
+        if (pitch > 20.0) dropCount++;
+        else dropCount = 0;
+
+        return dropCount > 15;
+    }
+};
+
+// ─── Head Pose Estimation ────────────────────────────────────
 class HeadPose {
 private:
     std::vector<cv::Point3f> modelPoints;
@@ -70,7 +107,6 @@ public:
         cv::Mat distCoeffs = cv::Mat::zeros(4,1,CV_64F);
 
         cv::Vec3d rot, trans;
-
         cv::solvePnP(modelPoints, imgPts, camMat, distCoeffs, rot, trans);
 
         cv::Mat R;
@@ -96,40 +132,33 @@ public:
         return cv::Vec3d(
             x * 180.0 / CV_PI, // pitch
             y * 180.0 / CV_PI, // yaw
-            z * 180.0 / CV_PI  // roll
+            z * 180.0 / CV_PI
         );
     }
-};
 
-// ─── Head Movement Detection ─────────────────────────────────
-class HeadMovement {
-private:
-    std::deque<double> history;
-    int maxSize = 20;
-    int dropCount = 0;
+    HeadPoseResult getHeadPose(
+        const dlib::full_object_detection& shape,
+        cv::Mat& frame,
+        HeadMovement& movement
+    ) {
+        cv::Vec3d ang = getAngles(shape, frame);
 
-public:
-    bool nod(double pitch) {
-        history.push_back(pitch);
-        if (history.size() > maxSize) history.pop_front();
+        float pitch = ang[0];
+        float yaw   = ang[1];
 
-        if (history.size() < maxSize) return false;
+        HeadPoseResult result;
+        result.pitch = pitch;
+        result.yaw   = yaw;
 
-        double minP = *std::min_element(history.begin(), history.end());
-        double maxP = *std::max_element(history.begin(), history.end());
+        result.isNodding = movement.detectNod(pitch);
+        result.isHeadDrop = movement.detectDrop(pitch);
+        result.isLookingAway = (std::abs(yaw) > 30.0f);
 
-        return (maxP - minP) > 15;
-    }
-
-    bool drop(double pitch) {
-        if (pitch > 20) dropCount++;
-        else dropCount = 0;
-
-        return dropCount > 15;
+        return result;
     }
 };
 
-// ─── Main ─────────────────────────────────────────────────────
+// ─── MAIN ────────────────────────────────────────────────────
 int main() {
 
     dlib::shape_predictor predictor;
@@ -167,19 +196,13 @@ int main() {
             float mar = computeMAR(shape);
 
             // Head Pose
-            cv::Vec3d ang = headPose.getAngles(shape, frame);
-
-            double pitch = ang[0];
-            double yaw   = ang[1];
-
-            // Movement detection
-            bool nod  = movement.nod(pitch);
-            bool drop = movement.drop(pitch);
+            HeadPoseResult pose = headPose.getHeadPose(shape, frame, movement);
 
             // ─── Display ─────────────────────────
             cv::putText(frame,"EAR:"+std::to_string(ear),{10,30},0,0.5,{255,255,255});
             cv::putText(frame,"MAR:"+std::to_string(mar),{10,60},0,0.5,{255,255,255});
-            cv::putText(frame,"Pitch:"+std::to_string(pitch),{10,90},0,0.5,{0,255,255});
+            cv::putText(frame,"Pitch:"+std::to_string(pose.pitch),{10,90},0,0.5,{0,255,255});
+            cv::putText(frame,"Yaw:"+std::to_string(pose.yaw),{10,120},0,0.5,{0,255,255});
 
             // Alerts
             if (ear < EAR_THRESHOLD)
@@ -188,11 +211,14 @@ int main() {
             if (mar > MAR_THRESHOLD)
                 cv::putText(frame,"YAWNING!",{200,60},0,0.7,{0,0,255},2);
 
-            if (nod)
+            if (pose.isNodding)
                 cv::putText(frame,"HEAD NOD!",{200,90},0,0.7,{0,0,255},2);
 
-            if (drop)
+            if (pose.isHeadDrop)
                 cv::putText(frame,"HEAD DROP!",{200,120},0,0.7,{0,0,255},2);
+
+            if (pose.isLookingAway)
+                cv::putText(frame,"LOOKING AWAY!",{200,150},0,0.7,{0,0,255},2);
         }
 
         cv::imshow("Driver Monitor", frame);
